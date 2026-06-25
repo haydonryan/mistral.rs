@@ -16,6 +16,8 @@ use std::sync::Arc;
 
 use crate::layers::Activation;
 
+use super::router_statistics::SharedRouterStatistics;
+
 pub use config::{prelog_moe_backend, ExpertProj, ExpertProjNames, MoEExpertsConfig};
 
 #[cfg(feature = "cutile")]
@@ -38,6 +40,7 @@ pub struct MoEExperts {
     num_experts_per_tok: usize,
     all_reduce: SumAllReduce,
     world_size: usize,
+    router_stats: Option<SharedRouterStatistics>,
 }
 
 enum MoEExpertsBackendImpl {
@@ -100,6 +103,7 @@ impl MoEExperts {
                 cfg,
                 comm,
                 act,
+                None,
             ));
         }
         check_isq_gather_support()?;
@@ -146,7 +150,7 @@ impl MoEExperts {
             }
         };
 
-        Ok(Self::from_backend(backend_impl, cfg, comm, act))
+        Ok(Self::from_backend(backend_impl, cfg, comm, act, None))
     }
 
     /// Create MoEExperts from a VB already at the experts level (gemma4's flat `moe.*`, no
@@ -165,6 +169,7 @@ impl MoEExperts {
                 cfg,
                 comm,
                 act,
+                None,
             ));
         }
         check_isq_gather_support()?;
@@ -208,7 +213,7 @@ impl MoEExperts {
             }
         };
 
-        Ok(Self::from_backend(backend_impl, cfg, comm, act))
+        Ok(Self::from_backend(backend_impl, cfg, comm, act, None))
     }
 
     fn from_backend(
@@ -216,6 +221,7 @@ impl MoEExperts {
         cfg: &MoEExpertsConfig,
         comm: &Arc<mistralrs_quant::Comm>,
         act: Activation,
+        router_stats: Option<SharedRouterStatistics>,
     ) -> Self {
         Self {
             backend,
@@ -224,8 +230,17 @@ impl MoEExperts {
             num_experts_per_tok: cfg.num_experts_per_tok,
             all_reduce: SumAllReduce::new(comm),
             world_size: comm.world_size(),
+            router_stats,
         }
     }
+    /// Attach a shared statistics collector to record routing decisions.
+    ///
+    /// When set, every call to [`forward`] will record the top-k expert
+    /// IDs and their routing weights into the collector.
+    pub fn attach_router_statistics(&mut self, stats: SharedRouterStatistics) {
+        self.router_stats = Some(stats);
+    }
+
     /// Forward pass through experts
     ///
     /// # Arguments
@@ -236,6 +251,12 @@ impl MoEExperts {
     /// # Returns
     /// Output tensor of shape [batch, seq_len, hidden_dim]
     pub fn forward(&self, xs: &Tensor, topk_weights: Tensor, topk_ids: &Tensor) -> Result<Tensor> {
+        if let Some(ref stats) = self.router_stats {
+            let ids: Vec<u32> = topk_ids.flatten_all()?.to_vec1()?;
+            let weights: Vec<f32> = topk_weights.flatten_all()?.to_vec1()?;
+            stats.lock().unwrap().record(&ids, &weights);
+        }
+
         let (batch_size, seq_len, hidden_dim) = xs.dims3()?;
         let shape = MoEForwardShape::new(batch_size, seq_len, hidden_dim);
         let xs_flat = xs.reshape(shape.flat())?;
