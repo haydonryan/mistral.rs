@@ -129,6 +129,10 @@ pub enum ModelSelected {
         /// Name of the Matryoshka Transformer slice to use
         #[arg(long)]
         matformer_slice_name: Option<String>,
+
+        /// Collect router statistics during inference and save to this file.
+        #[arg(long)]
+        collect_statistics: Option<PathBuf>,
     },
 
     /// Select a plain model, without quantization or adapters
@@ -209,6 +213,11 @@ pub enum ModelSelected {
         #[arg(long)]
         #[serde(default)]
         matformer_slice_name: Option<String>,
+
+        /// Collect router statistics during inference and save to this file.
+        #[arg(long)]
+        #[serde(default)]
+        collect_statistics: Option<PathBuf>,
     },
 
     /// Select an X-LoRA architecture

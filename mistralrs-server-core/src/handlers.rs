@@ -456,6 +456,7 @@ pub async fn tune_model(
         hf_cache_path: None,
         matformer_config_path: None,
         matformer_slice_name: None,
+        collect_statistics: None,
     };
 
     let requested_isq = match request.requested_isq {

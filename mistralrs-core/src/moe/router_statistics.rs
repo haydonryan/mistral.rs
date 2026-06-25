@@ -1,4 +1,7 @@
 use std::sync::{Arc, Mutex};
+use std::path::Path;
+use std::fs;
+use std::io::Write;
 
 /// Per-expert routing statistics collected during inference.
 ///
@@ -7,17 +10,15 @@ use std::sync::{Arc, Mutex};
 /// as expert pruning (REAP) or VRAM optimization.
 #[derive(Debug, Clone)]
 pub struct RouterStatistics {
-    num_experts: usize,
     selection_counts: Vec<u64>,
     accumulated_weights: Vec<f64>,
 }
 
 impl RouterStatistics {
-    pub fn new(num_experts: usize) -> Self {
+    pub fn new() -> Self {
         Self {
-            num_experts,
-            selection_counts: vec![0; num_experts],
-            accumulated_weights: vec![0.0; num_experts],
+            selection_counts: Vec::new(),
+            accumulated_weights: Vec::new(),
         }
     }
 
@@ -25,14 +26,22 @@ impl RouterStatistics {
     ///
     /// `topk_ids` and `topk_weights` should correspond to the flattened
     /// index/weight pairs from the router (length = num_tokens × top_k).
+    /// Vectors are grown automatically to fit any expert index seen.
     pub fn record(&mut self, topk_ids: &[u32], topk_weights: &[f32]) {
         for (&id, &w) in topk_ids.iter().zip(topk_weights.iter()) {
             let idx = id as usize;
-            if idx < self.num_experts {
-                self.selection_counts[idx] += 1;
-                self.accumulated_weights[idx] += w as f64;
+            if idx >= self.selection_counts.len() {
+                self.selection_counts.resize(idx + 1, 0);
+                self.accumulated_weights.resize(idx + 1, 0.0);
             }
+            self.selection_counts[idx] += 1;
+            self.accumulated_weights[idx] += w as f64;
         }
+    }
+
+    /// Number of experts tracked (largest expert index seen + 1).
+    pub fn num_experts(&self) -> usize {
+        self.selection_counts.len()
     }
 
     /// Raw selection counts per expert.
@@ -49,7 +58,7 @@ impl RouterStatistics {
     pub fn selection_frequencies(&self) -> Vec<f64> {
         let total: u64 = self.selection_counts.iter().sum();
         if total == 0 {
-            return vec![0.0; self.num_experts];
+            return vec![0.0; self.selection_counts.len()];
         }
         self.selection_counts
             .iter()
@@ -80,6 +89,28 @@ impl RouterStatistics {
         for w in &mut self.accumulated_weights {
             *w = 0.0;
         }
+    }
+
+    /// Save a human-readable summary to `path`.
+    ///
+    /// Writes per-expert selection count, frequency, accumulated weight,
+    /// and average routing weight as a CSV.
+    pub fn save_to_file(&self, path: &Path) -> std::io::Result<()> {
+        let mut file = fs::File::create(path)?;
+        writeln!(file, "expert,selection_count,frequency,accumulated_weight,average_weight")?;
+        let total: u64 = self.selection_counts.iter().sum();
+        for (i, (&count, &acc)) in self.selection_counts.iter().zip(self.accumulated_weights.iter()).enumerate() {
+            let freq = if total > 0 { count as f64 / total as f64 } else { 0.0 };
+            let avg = if count > 0 { acc / count as f64 } else { 0.0 };
+            writeln!(file, "{i},{count},{freq:.8},{acc:.8},{avg:.8}")?;
+        }
+        Ok(())
+    }
+}
+
+impl Default for RouterStatistics {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

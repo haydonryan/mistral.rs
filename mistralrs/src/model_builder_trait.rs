@@ -514,6 +514,7 @@ pub async fn build_text_pipeline(
         hf_cache_path: builder.hf_cache_path.clone(),
         matformer_config_path: builder.matformer_config_path.clone(),
         matformer_slice_name: builder.matformer_slice_name.clone(),
+        collect_statistics: None,
     };
 
     maybe_initialize_logging(builder.with_logging);
@@ -593,6 +594,7 @@ pub async fn build_text_pipeline(
             hf_cache_path: builder.hf_cache_path.clone(),
             matformer_config_path: builder.matformer_config_path.clone(),
             matformer_slice_name: builder.matformer_slice_name.clone(),
+            collect_statistics: None,
         },
         token_source: builder.token_source.clone(),
         hf_revision: builder.hf_revision.clone(),
@@ -1078,6 +1080,7 @@ pub async fn build_auto_pipeline(
         hf_cache_path: builder.hf_cache_path.clone(),
         matformer_config_path: builder.matformer_config_path.clone(),
         matformer_slice_name: builder.matformer_slice_name.clone(),
+        collect_statistics: None,
     };
 
     let vision_config = MultimodalSpecificConfig {
@@ -1188,6 +1191,7 @@ pub async fn build_auto_pipeline(
             hf_cache_path: builder.hf_cache_path.clone(),
             matformer_config_path: builder.matformer_config_path.clone(),
             matformer_slice_name: builder.matformer_slice_name.clone(),
+            collect_statistics: None,
         },
         token_source: builder.token_source.clone(),
         hf_revision: builder.hf_revision.clone(),

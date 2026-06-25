@@ -349,6 +349,7 @@ pub(crate) fn convert_to_model_selected(
                 hf_cache_path: device.hf_cache.clone(),
                 matformer_config_path: matformer.config_path.clone(),
                 matformer_slice_name: matformer.slice_name.clone(),
+                collect_statistics: quantization.collect_statistics.clone(),
             })
         }
 
@@ -473,6 +474,7 @@ fn convert_text_model(
             hf_cache_path: device.hf_cache.clone(),
             matformer_config_path: matformer.config_path.clone(),
             matformer_slice_name: matformer.slice_name.clone(),
+            collect_statistics: quantization.collect_statistics.clone(),
         }),
 
         (ModelFormat::Plain, true, false) => Ok(ModelSelected::Lora {

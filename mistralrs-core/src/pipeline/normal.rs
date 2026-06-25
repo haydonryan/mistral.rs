@@ -15,6 +15,7 @@ use super::{
     Qwen2Loader, Qwen3Loader, Qwen3MoELoader, Qwen3NextLoader, SmolLm3Loader, Starcoder2Loader,
 };
 use crate::amoe::AnyMoeExpertType;
+use crate::moe::SharedRouterStatistics;
 use crate::attention::ATTENTION_CHUNK_SIZE;
 use crate::device_map::{self, DeviceMapper};
 use crate::distributed::{self, WorkerTransferData};
@@ -90,6 +91,8 @@ pub struct NormalPipeline {
     mapper: Box<dyn DeviceMapper + Send + Sync>,
     tracked_modules: Vec<mistralrs_quant::TrackedModule>,
     source_weight_files: Vec<std::path::PathBuf>,
+    router_statistics: Option<SharedRouterStatistics>,
+    collect_statistics_path: Option<PathBuf>,
 }
 
 /// A loader for a "normal" (non-quantized) model.
@@ -141,6 +144,7 @@ pub struct NormalSpecificConfig {
     pub hf_cache_path: Option<PathBuf>,
     pub matformer_config_path: Option<PathBuf>,
     pub matformer_slice_name: Option<String>,
+    pub collect_statistics: Option<PathBuf>,
 }
 
 impl NormalLoaderBuilder {
@@ -556,7 +560,7 @@ impl Loader for NormalLoader {
             .message("model")
         );
 
-        let (model, tracker) = if use_nccl || cfg!(feature = "ring") {
+        let (mut model, tracker) = if use_nccl || cfg!(feature = "ring") {
             let (mapper, sharded_vb) = distributed::prepare_distributed_mapper(
                 dtype,
                 &device,
@@ -847,6 +851,13 @@ impl Loader for NormalLoader {
         } else {
             paths.get_weight_filenames().to_vec()
         };
+        let (router_statistics, collect_statistics_path) = if let Some(ref path) = self.config.collect_statistics {
+            let stats: SharedRouterStatistics = Arc::new(std::sync::Mutex::new(Default::default()));
+            model.enable_router_statistics(stats.clone());
+            (Some(stats), Some(path.clone()))
+        } else {
+            (None, None)
+        };
         Ok(Arc::new(Mutex::new(NormalPipeline {
             model,
             tokenizer: tokenizer.into(),
@@ -884,6 +895,8 @@ impl Loader for NormalLoader {
             mapper: pipeline_mapper,
             tracked_modules,
             source_weight_files,
+            router_statistics,
+            collect_statistics_path,
         })))
     }
 
@@ -1180,6 +1193,26 @@ impl NormalPipeline {
         hybrid_cache.state_indices().cloned().map(|state_indices| {
             RecurrentMetadata::new(batch_kind, state_indices, state_indices_host)
         })
+    }
+}
+
+impl NormalPipeline {
+    pub fn save_router_statistics(&self) {
+        if let (Some(ref path), Some(ref stats)) = (&self.collect_statistics_path, &self.router_statistics) {
+            let stats = stats.lock().unwrap();
+            if let Err(e) = stats.save_to_file(path) {
+                tracing::warn!("Failed to save router statistics to {}: {e}", path.display());
+            } else {
+                tracing::info!("Saved router statistics to {}", path.display());
+            }
+        }
+    }
+}
+
+impl Drop for NormalPipeline {
+    fn drop(&mut self) {
+        let this: &Self = &*self;
+        this.save_router_statistics();
     }
 }
 

@@ -248,6 +248,7 @@ fn loader_from_model_selected(args: LoaderBuilder) -> anyhow::Result<Box<dyn Loa
             hf_cache_path,
             matformer_config_path,
             matformer_slice_name,
+            collect_statistics,
         } => NormalLoaderBuilder::new(
             NormalSpecificConfig {
                 topology: Topology::from_option_path(topology)?,
@@ -264,6 +265,7 @@ fn loader_from_model_selected(args: LoaderBuilder) -> anyhow::Result<Box<dyn Loa
                 hf_cache_path,
                 matformer_config_path,
                 matformer_slice_name,
+                collect_statistics,
             },
             args.chat_template,
             tokenizer_json,
@@ -290,6 +292,7 @@ fn loader_from_model_selected(args: LoaderBuilder) -> anyhow::Result<Box<dyn Loa
             hf_cache_path,
             matformer_config_path,
             matformer_slice_name,
+            collect_statistics,
         } => {
             let builder = AutoLoaderBuilder::new(
                 NormalSpecificConfig {
@@ -307,6 +310,7 @@ fn loader_from_model_selected(args: LoaderBuilder) -> anyhow::Result<Box<dyn Loa
                     hf_cache_path: hf_cache_path.clone(),
                     matformer_config_path: matformer_config_path.clone(),
                     matformer_slice_name: matformer_slice_name.clone(),
+                    collect_statistics: collect_statistics.clone(),
                 },
                 MultimodalSpecificConfig {
                     topology: Topology::from_option_path(topology.clone())?,
@@ -440,6 +444,7 @@ fn loader_from_model_selected(args: LoaderBuilder) -> anyhow::Result<Box<dyn Loa
                 hf_cache_path,
                 matformer_config_path: None,
                 matformer_slice_name: None,
+                collect_statistics: None,
             },
             args.chat_template,
             tokenizer_json,
@@ -485,6 +490,7 @@ fn loader_from_model_selected(args: LoaderBuilder) -> anyhow::Result<Box<dyn Loa
                 hf_cache_path,
                 matformer_config_path: None,
                 matformer_slice_name: None,
+                collect_statistics: None,
             },
             args.chat_template,
             tokenizer_json,

@@ -116,6 +116,10 @@ pub struct QuantizationOptions {
     /// Calibration file for imatrix generation
     #[arg(long, conflicts_with = "imatrix")]
     pub calibration_file: Option<PathBuf>,
+
+    /// Collect router statistics during inference and save to this file.
+    #[arg(long)]
+    pub collect_statistics: Option<PathBuf>,
 }
 
 /// Device and compute options

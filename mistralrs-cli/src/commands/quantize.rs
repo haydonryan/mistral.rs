@@ -386,6 +386,7 @@ fn convert_to_model_selected(
                 hf_cache_path: device.hf_cache.clone(),
                 matformer_config_path: None,
                 matformer_slice_name: None,
+                collect_statistics: None,
             };
             Ok((model_selected, device.cpu, device.device_layers.clone()))
         }
@@ -419,6 +420,7 @@ fn convert_to_model_selected(
                 hf_cache_path: device.hf_cache.clone(),
                 matformer_config_path: None,
                 matformer_slice_name: None,
+                collect_statistics: None,
             };
             Ok((model_selected, device.cpu, device.device_layers.clone()))
         }

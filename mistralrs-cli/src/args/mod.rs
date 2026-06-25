@@ -272,6 +272,7 @@ pub struct DefaultModelOptions {
 
     #[command(flatten)]
     pub multimodal: MultimodalOptions,
+
 }
 
 impl DefaultModelOptions {

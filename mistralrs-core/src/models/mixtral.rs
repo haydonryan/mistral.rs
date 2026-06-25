@@ -17,7 +17,7 @@ use crate::{
     attention::{AttentionMask, SdpaParams},
     device_map::{DeviceMappedMask, DeviceMapper},
     layers::{self, Activation, CausalMasker, RmsNorm, RotaryEmbedding, Sdpa},
-    moe::{MoEExperts, MoEExpertsConfig},
+    moe::{MoEExperts, MoEExpertsConfig, SharedRouterStatistics},
     paged_attention::{AttentionImplementation, ModelConfigMetadata, PagedAttention},
     pipeline::{
         text_models_inputs_processor::{FlashParams, PagedAttentionInputMetadata},
@@ -555,6 +555,12 @@ impl Model {
 }
 
 impl IsqModel for Model {
+    fn enable_router_statistics(&mut self, stats: SharedRouterStatistics) {
+        for layer in self.layers.iter_mut() {
+            layer.block_sparse_moe.experts.attach_router_statistics(stats.clone());
+        }
+    }
+
     fn residual_tensors(&self) -> Vec<(String, Tensor)> {
         let uvb = UnVarBuilder::new();
 

@@ -8,6 +8,7 @@ use std::{
 
 use anyhow::{Context, Result};
 use candle_core::{Device, Tensor};
+use crate::moe::SharedRouterStatistics;
 use indicatif::{ProgressBar, ProgressStyle};
 use mistralrs_quant::{IsqBits, IsqType, TrackedModule, UqffTensor};
 use regex::Regex;
@@ -721,6 +722,12 @@ pub trait IsqModel {
     fn residual_tensors_moe_experts_only(&self) -> Option<Vec<(String, Tensor)>> {
         None
     }
+
+    /// Attach a shared router-statistics collector to every MoE layer in this model.
+    ///
+    /// When set, every forward pass through an MoE block records the top-k expert
+    /// IDs and routing weights. The default implementation is a no-op.
+    fn enable_router_statistics(&mut self, _stats: SharedRouterStatistics) {}
 }
 
 /// Trait for loading models with ISQ.

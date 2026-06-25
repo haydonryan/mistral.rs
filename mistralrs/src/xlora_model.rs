@@ -49,6 +49,7 @@ impl XLoraModelBuilder {
             hf_cache_path: self.text_model.hf_cache_path,
             matformer_config_path: None,
             matformer_slice_name: None,
+            collect_statistics: None,
         };
 
         maybe_initialize_logging(self.text_model.with_logging);
