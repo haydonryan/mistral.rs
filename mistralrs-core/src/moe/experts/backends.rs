@@ -75,14 +75,64 @@ impl StackedExpertWeights {
             w_size_n,
         })
     }
+
+    /// Apply per-expert device placement to the stacked weights.
+    /// Unstacks the [E, out, in] tensors, moves each expert slice to the corresponding
+    /// device, then restacks. Returns `None` when all experts already share the same device
+    /// (including when `expert_devices` is `None` or empty).
+    pub(super) fn with_expert_devices(
+        mut self,
+        expert_devices: Option<&[Device]>,
+    ) -> Result<StackedExpertWeights> {
+        let Some(devices) = expert_devices else {
+            return Ok(self);
+        };
+        if devices.is_empty() {
+            return Ok(self);
+        }
+        let num_experts = self.gate_up.dim(0)?;
+        if devices.len() < num_experts {
+            candle_core::bail!(
+                "expert_devices length ({}) must be at least num_experts ({})",
+                devices.len(),
+                num_experts
+            );
+        }
+        // Check if all devices are the same as the current tensor device.
+        let current_device = self.gate_up.device();
+        let all_same = devices.iter().all(|d| d.same_device(current_device));
+        if all_same {
+            return Ok(self);
+        }
+
+        // Unstack experts, move each to its target device, restack.
+        let gate_up_experts: Result<Vec<Tensor>> = (0..num_experts)
+            .map(|i| {
+                let expert = self.gate_up.get(i)?;
+                expert.to_device(&devices[i])
+            })
+            .collect();
+        let down_experts: Result<Vec<Tensor>> = (0..num_experts)
+            .map(|i| {
+                let expert = self.down.get(i)?;
+                expert.to_device(&devices[i])
+            })
+            .collect();
+        self.gate_up = Tensor::stack(&gate_up_experts?, 0)?;
+        self.down = Tensor::stack(&down_experts?, 0)?;
+        Ok(self)
+    }
 }
 
 #[cfg(feature = "cuda")]
 impl CutlassExpertsWeights {
-    pub(super) fn from_checkpoint(ckpt: &ExpertCheckpoint) -> Result<CutlassExpertsWeights> {
-        Ok(CutlassExpertsWeights {
-            w: StackedExpertWeights::from_checkpoint(ckpt)?,
-        })
+    pub(super) fn from_checkpoint(
+        ckpt: &ExpertCheckpoint,
+        expert_devices: Option<&[Device]>,
+    ) -> Result<CutlassExpertsWeights> {
+        let mut w = StackedExpertWeights::from_checkpoint(ckpt)?;
+        w = w.with_expert_devices(expert_devices)?;
+        Ok(CutlassExpertsWeights { w })
     }
 
     pub(super) fn forward_impl(
@@ -113,8 +163,12 @@ impl CutlassExpertsWeights {
 
 #[cfg(feature = "cutile")]
 impl CutileExpertsWeights {
-    pub(super) fn from_checkpoint(ckpt: &ExpertCheckpoint) -> Result<CutileExpertsWeights> {
-        let w = StackedExpertWeights::from_checkpoint(ckpt)?;
+    pub(super) fn from_checkpoint(
+        ckpt: &ExpertCheckpoint,
+        expert_devices: Option<&[Device]>,
+    ) -> Result<CutileExpertsWeights> {
+        let mut w = StackedExpertWeights::from_checkpoint(ckpt)?;
+        w = w.with_expert_devices(expert_devices)?;
         mistralrs_quant::cutile::register_moe_shape(
             w.gate_up.clone(),
             w.down.clone(),
@@ -212,6 +266,7 @@ impl FastExpertsWeights {
         cfg: &MoEExpertsConfig,
         experts_vb: ShardedVarBuilder,
         comm: &Arc<mistralrs_quant::Comm>,
+        expert_devices: Option<&[Device]>,
     ) -> Result<FastExpertsWeights> {
         let shape_of = |rel: &str| experts_vb.tensor_shape(rel).map(|s| s.to_vec());
         let Some(layout) =
@@ -253,7 +308,19 @@ impl FastExpertsWeights {
             experts_vb.clone()
         };
 
-        let (gate_up, down) = ExpertCheckpoint::new(cfg, read_vb, comm)?.stacked_enk()?;
+        let (mut gate_up, mut down) = ExpertCheckpoint::new(cfg, read_vb, comm)?.stacked_enk()?;
+        // Apply per-expert device placement if configured.
+        if let Some(devices) = expert_devices {
+            let num_experts = gate_up.dim(0)?;
+            let gate_up_experts: Result<Vec<Tensor>> = (0..num_experts)
+                .map(|i| gate_up.get(i)?.to_device(&devices[i]))
+                .collect();
+            let down_experts: Result<Vec<Tensor>> = (0..num_experts)
+                .map(|i| down.get(i)?.to_device(&devices[i]))
+                .collect();
+            gate_up = Tensor::stack(&gate_up_experts?, 0)?;
+            down = Tensor::stack(&down_experts?, 0)?;
+        }
         // Post-shard intermediate size; gate_up is gate||up along dim 1.
         let inter = gate_up.dim(1)? / 2;
         let gate = gate_up.narrow(1, 0, inter)?.contiguous()?;

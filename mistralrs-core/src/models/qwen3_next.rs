@@ -406,6 +406,7 @@ impl SparseMoeBlock {
             loading_isq,
             &cfg.quantization_config,
             cfg.hidden_act,
+            None,
         )?;
 
         // Shared expert

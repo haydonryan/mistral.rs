@@ -122,6 +122,7 @@ impl MoeMlp {
             loading_isq,
             &cfg.quantization_config,
             cfg.hidden_act,
+            None,
         )?;
 
         Ok(Self {

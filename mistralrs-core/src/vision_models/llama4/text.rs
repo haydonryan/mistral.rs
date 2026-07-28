@@ -278,6 +278,7 @@ impl TextMoe {
             loading_isq,
             quantization_config,
             cfg.hidden_act,
+            None,
         )?;
 
         let router = linear_no_bias(

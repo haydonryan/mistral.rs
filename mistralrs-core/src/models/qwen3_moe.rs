@@ -359,6 +359,8 @@ impl MoeMlp {
         comm: &Arc<mistralrs_quant::Comm>,
         loading_isq: bool,
         expert_cpu_indices: Option<Vec<usize>>,
+        mapper: Option<&dyn DeviceMapper>,
+        layer_idx: usize,
     ) -> Result<Self> {
         // Load gate
         let gate = layers::linear_no_bias(
@@ -375,14 +377,25 @@ impl MoeMlp {
         };
 
         // Load experts with automatic backend selection
+        // Build per-expert device assignments from the mapper if available.
+        let expert_devices: Option<Vec<Device>> = mapper.map(|m| {
+            (0..cfg.num_experts)
+                .map(|expert_idx| {
+                    m.device_for_expert(layer_idx, expert_idx, false)
+                        .unwrap_or_else(|| layer_device.clone())
+                })
+                .collect()
+        });
+
         let experts = MoEExperts::new(
             &moe_cfg,
             vb,
-            layer_device,
+            layer_device.clone(),
             comm,
             loading_isq,
             &cfg.quantization_config,
             cfg.hidden_act,
+            expert_devices,
         )?;
 
         Ok(Self {
@@ -487,7 +500,16 @@ impl DecoderLayer {
                 .cloned()
                 .unwrap_or(real_device);
 
-            MoeOrMlp::Moe(MoeMlp::new(cfg, vb, layer_device, comm, loading_isq, None)?)
+            MoeOrMlp::Moe(MoeMlp::new(
+                cfg,
+                vb,
+                layer_device,
+                comm,
+                loading_isq,
+                None,
+                Some(&*mapper),
+                layer_idx,
+            )?)
         } else {
             MoeOrMlp::Mlp(Mlp::new(
                 cfg,

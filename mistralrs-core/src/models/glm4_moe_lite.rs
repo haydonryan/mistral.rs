@@ -595,6 +595,7 @@ impl Moe {
             loading_isq,
             &cfg.quantization_config,
             cfg.hidden_act,
+            None,
         )?;
 
         // Shared experts are handled separately
