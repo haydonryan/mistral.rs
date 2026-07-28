@@ -14,7 +14,6 @@ pub struct RouterStatistics {
     accumulated_weights: Vec<f64>,
 }
 
-#[allow(dead_code)]
 impl RouterStatistics {
     pub fn new() -> Self {
         Self {
@@ -41,21 +40,25 @@ impl RouterStatistics {
     }
 
     /// Number of experts tracked (largest expert index seen + 1).
+    #[cfg(test)]
     pub fn num_experts(&self) -> usize {
         self.selection_counts.len()
     }
 
     /// Raw selection counts per expert.
+    #[cfg(test)]
     pub fn selection_counts(&self) -> &[u64] {
         &self.selection_counts
     }
 
     /// Accumulated routing weight per expert.
+    #[cfg(test)]
     pub fn accumulated_weights(&self) -> &[f64] {
         &self.accumulated_weights
     }
 
     /// Fraction of all (token, expert) selections that chose each expert.
+    #[cfg(test)]
     pub fn selection_frequencies(&self) -> Vec<f64> {
         let total: u64 = self.selection_counts.iter().sum();
         if total == 0 {
@@ -68,6 +71,7 @@ impl RouterStatistics {
     }
 
     /// Mean routing weight for each expert across all selections.
+    #[cfg(test)]
     pub fn average_weights(&self) -> Vec<f64> {
         self.selection_counts
             .iter()
@@ -83,6 +87,7 @@ impl RouterStatistics {
     }
 
     /// Reset all counters to zero.
+    #[cfg(test)]
     pub fn reset(&mut self) {
         for c in &mut self.selection_counts {
             *c = 0;
