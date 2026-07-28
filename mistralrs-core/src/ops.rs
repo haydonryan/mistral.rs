@@ -3760,3 +3760,56 @@ mod tests {
         Ok(())
     }
 }
+
+#[test]
+fn test_build_expert_mask_tensor_none_or_empty() -> candle_core::Result<()> {
+    use crate::ops::build_expert_mask_tensor;
+    use candle_core::Device;
+
+    // None should return None
+    let result = build_expert_mask_tensor(None, 10, &Device::Cpu)?;
+    assert!(result.is_none());
+
+    // Empty slice should return None
+    let result = build_expert_mask_tensor(Some(&[]), 10, &Device::Cpu)?;
+    assert!(result.is_none());
+
+    Ok(())
+}
+
+#[test]
+fn test_build_expert_mask_tensor_some_indices() -> candle_core::Result<()> {
+    use crate::ops::build_expert_mask_tensor;
+    use candle_core::Device;
+
+    let mask = build_expert_mask_tensor(Some(&[0usize, 2usize, 5usize]), 8, &Device::Cpu)?
+        .expect("should return Some mask");
+    let data = mask.to_vec1::<f32>()?;
+    assert_eq!(data.len(), 8);
+    assert_eq!(data[0], 1.0, "expert 0 should be masked");
+    assert_eq!(data[1], 0.0, "expert 1 should not be masked");
+    assert_eq!(data[2], 1.0, "expert 2 should be masked");
+    assert_eq!(data[3], 0.0);
+    assert_eq!(data[4], 0.0);
+    assert_eq!(data[5], 1.0, "expert 5 should be masked");
+    assert_eq!(data[6], 0.0);
+    assert_eq!(data[7], 0.0);
+    Ok(())
+}
+
+#[test]
+fn test_build_expert_mask_tensor_out_of_range_index() -> candle_core::Result<()> {
+    use crate::ops::build_expert_mask_tensor;
+    use candle_core::Device;
+
+    // Out-of-range indices should be silently ignored
+    let result = build_expert_mask_tensor(Some(&[0usize, 100usize]), 5, &Device::Cpu)?;
+    assert!(result.is_some());
+    let data = result.unwrap().to_vec1::<f32>()?;
+    assert_eq!(data.len(), 5);
+    assert_eq!(data[0], 1.0);
+    for i in 1..5 {
+        assert_eq!(data[i], 0.0, "expert {i} should not be masked");
+    }
+    Ok(())
+}
