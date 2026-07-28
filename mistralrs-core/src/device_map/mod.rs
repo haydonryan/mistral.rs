@@ -147,7 +147,7 @@ impl DeviceMapMetadata {
             info!("Layer {i}: {}", dev.device_pretty_repr());
         }
 
-        layer_mapper(mappings, device)
+        layer_mapper_with_topology(mappings, device, topology.clone())
     }
 
     fn manual_mappings(
@@ -238,6 +238,22 @@ fn layer_mapper(mappings: Vec<Device>, nm_device: &Device) -> Result<MapperBox> 
         mappings,
         nm_device.clone(),
         cuda_peer_access,
+    )))
+}
+
+fn layer_mapper_with_topology(
+    mappings: Vec<Device>,
+    nm_device: &Device,
+    topology: Topology,
+) -> Result<MapperBox> {
+    let mut peer_devices = mappings.clone();
+    peer_devices.push(nm_device.clone());
+    let cuda_peer_access = CudaPeerAccess::new(&peer_devices)?;
+    Ok(Box::new(LayerDeviceMapper::with_topology(
+        mappings,
+        nm_device.clone(),
+        cuda_peer_access,
+        topology,
     )))
 }
 

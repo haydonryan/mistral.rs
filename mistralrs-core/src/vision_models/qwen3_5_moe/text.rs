@@ -308,6 +308,7 @@ impl SparseMoeBlock {
             loading_isq,
             &cfg.quantization_config,
             cfg.hidden_act,
+            None,
         )?;
 
         let shared_expert = layers::Mlp::new(

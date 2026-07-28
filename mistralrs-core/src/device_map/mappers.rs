@@ -1,5 +1,7 @@
 use std::{fmt::Debug, sync::Arc};
 
+use crate::Topology;
+
 use crate::TryIntoDType;
 use candle_core::{DType, Device, Result, Tensor};
 use mistralrs_quant::ShardedVarBuilder;
@@ -16,6 +18,16 @@ pub trait DeviceMapper: Debug {
         loading_isq: bool,
     ) -> ShardedVarBuilder;
     fn device_for(&self, layer: usize, loading_isq: bool) -> Option<&Device>;
+    /// Look up the device for a specific expert within a layer.
+    /// Falls back to `device_for` when no per-expert mapping is available.
+    fn device_for_expert(
+        &self,
+        _layer: usize,
+        _expert_idx: usize,
+        loading_isq: bool,
+    ) -> Option<Device> {
+        self.device_for(_layer, loading_isq).cloned()
+    }
     fn get_unique_devices(&self) -> Vec<Device>;
     fn cast_nm_device(&self, x: &Tensor, loading_isq: bool) -> Result<Tensor>;
     fn set_nm_device(&self, varbuilder: ShardedVarBuilder, loading_isq: bool) -> ShardedVarBuilder;
@@ -30,6 +42,8 @@ pub struct LayerDeviceMapper {
     mappings: Vec<Device>,
     nm_device: Device,
     cuda_peer_access: CudaPeerAccess,
+    /// Optional topology for per-expert device resolution via regex patterns.
+    topology: Option<Topology>,
 }
 
 impl LayerDeviceMapper {
@@ -42,6 +56,21 @@ impl LayerDeviceMapper {
             mappings,
             nm_device,
             cuda_peer_access,
+            topology: None,
+        }
+    }
+
+    pub(super) fn with_topology(
+        mappings: Vec<Device>,
+        nm_device: Device,
+        cuda_peer_access: CudaPeerAccess,
+        topology: Topology,
+    ) -> Self {
+        Self {
+            mappings,
+            nm_device,
+            cuda_peer_access,
+            topology: Some(topology),
         }
     }
 }
@@ -50,6 +79,28 @@ impl DeviceMapper for LayerDeviceMapper {
     fn map(&self, input: Tensor, layer: usize) -> Result<Tensor> {
         self.cuda_peer_access
             .to_device(&input, &self.mappings[layer])
+    }
+    fn device_for_expert(
+        &self,
+        layer: usize,
+        expert_idx: usize,
+        loading_isq: bool,
+    ) -> Option<Device> {
+        if loading_isq {
+            return Some(self.nm_device.clone());
+        }
+        // Check topology patterns for per-expert device overrides.
+        if let Some(ref topology) = self.topology {
+            // Construct a tensor name pattern to match against topology regexes:
+            // model.layers.{layer}.block_sparse_moe.experts.{expert_idx}
+            let expert_name = format!("experts.{expert_idx}");
+            if let Some(matched) = topology.match_for_name(&expert_name) {
+                if let Some(device) = matched.device {
+                    return Some(device);
+                }
+            }
+        }
+        self.device_for(layer, loading_isq).cloned()
     }
     fn set_device(
         &self,
@@ -319,5 +370,59 @@ impl DeviceMapper for NcclPipelineParallelMapper {
     }
     fn get_comm_for(&self, layer_idx: usize) -> Result<Arc<mistralrs_quant::Comm>> {
         Ok(self.mappings[layer_idx].0.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::topology::Topology;
+    use candle_core::Device;
+
+    #[test]
+    fn test_device_for_expert_falls_back_to_layer_device() {
+        let device = Device::Cpu;
+        let mapper = LayerDeviceMapper::new(
+            vec![Device::Cpu],
+            device.clone(),
+            CudaPeerAccess::new(&[device.clone()]).unwrap(),
+        );
+        // No topology set -> should fall back to layer device
+        let dev = mapper.device_for_expert(0, 7, false);
+        assert!(dev.is_some() && dev.as_ref().unwrap().same_device(&Device::Cpu));
+    }
+
+    #[test]
+    fn test_device_for_expert_with_topology_pattern() {
+        let device = Device::Cpu;
+        let yaml = r#"
+'/experts\.7/':
+  device: cpu
+'2-4':
+  device: cpu
+"#;
+        let topology = Topology::from_str(yaml).expect("topology parses");
+        let mapper = LayerDeviceMapper::with_topology(
+            vec![Device::Cpu; 4],
+            device.clone(),
+            CudaPeerAccess::new(&[device.clone()]).unwrap(),
+            topology,
+        );
+        // Expert 7 should match /experts\.7/ pattern -> cpu
+        let dev = mapper.device_for_expert(2, 7, false);
+        assert!(dev.is_some() && dev.as_ref().unwrap().same_device(&Device::Cpu));
+    }
+
+    #[test]
+    fn test_device_for_expert_loading_isq_returns_nm_device() {
+        let device = Device::Cpu;
+        let mapper = LayerDeviceMapper::new(
+            vec![Device::Cpu],
+            device.clone(),
+            CudaPeerAccess::new(&[device.clone()]).unwrap(),
+        );
+        // During ISQ loading, should return nm_device
+        let dev = mapper.device_for_expert(0, 0, true);
+        assert!(dev.is_some() && dev.as_ref().unwrap().same_device(&Device::Cpu));
     }
 }

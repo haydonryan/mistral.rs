@@ -19,6 +19,7 @@ async fn main() -> Result<()> {
                     LayerTopology {
                         isq: Some(IsqType::Q3K),
                         device: None,
+                        expert_cpu_indices: None,
                     },
                 )
                 .with_range(
@@ -26,6 +27,7 @@ async fn main() -> Result<()> {
                     LayerTopology {
                         isq: Some(IsqType::Q4K),
                         device: None,
+                        expert_cpu_indices: None,
                     },
                 )
                 .with_range(
@@ -33,6 +35,7 @@ async fn main() -> Result<()> {
                     LayerTopology {
                         isq: Some(IsqType::Q6K),
                         device: None,
+                        expert_cpu_indices: None,
                     },
                 )
                 .with_range(
@@ -40,6 +43,7 @@ async fn main() -> Result<()> {
                     LayerTopology {
                         isq: Some(IsqType::Q8_0),
                         device: None,
+                        expert_cpu_indices: None,
                     },
                 ),
         )

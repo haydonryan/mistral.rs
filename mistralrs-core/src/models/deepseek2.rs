@@ -587,6 +587,7 @@ impl Moe {
             loading_isq,
             &cfg.quantization_config,
             cfg.hidden_act,
+            None,
         )?;
 
         let shared_experts = if let Some(n_shared_experts) = n_shared_experts {

@@ -95,6 +95,7 @@ impl MoEExperts {
         loading_isq: bool,
         quantization_config: &Option<QuantizedConfig>,
         act: Activation,
+        expert_devices: Option<Vec<Device>>,
     ) -> Result<Self> {
         let experts_vb = vb.pp("experts").set_device(layer_device.clone());
         if let Some(fast) = FastExpertsWeights::from_uqff(cfg, &experts_vb, comm)? {
@@ -115,40 +116,48 @@ impl MoEExperts {
             act,
         );
         // only the stacked backends need a readable checkpoint; Fast detects with a dummy fallback
-        let backend_impl = match MoEExpertsBackend::resolve(&choice) {
-            MoEExpertsBackend::Fused => MoEExpertsBackendImpl::Fused(FusedExpertsWeights {
-                w: StackedExpertWeights::from_checkpoint(&ExpertCheckpoint::new(
-                    cfg,
-                    experts_vb.clone(),
-                    comm,
-                )?)?,
-            }),
-            #[cfg(feature = "cutile")]
-            MoEExpertsBackend::Cutile => {
-                MoEExpertsBackendImpl::Cutile(CutileExpertsWeights::from_checkpoint(
-                    &ExpertCheckpoint::new(cfg, experts_vb.clone(), comm)?,
-                )?)
-            }
-            #[cfg(feature = "cuda")]
-            MoEExpertsBackend::Cutlass => {
-                MoEExpertsBackendImpl::Cutlass(CutlassExpertsWeights::from_checkpoint(
-                    &ExpertCheckpoint::new(cfg, experts_vb.clone(), comm)?,
-                )?)
-            }
-            MoEExpertsBackend::Fast => {
-                if experts_are_prequantized(quantization_config, &experts_vb) {
-                    MoEExpertsBackendImpl::Fast(FastExpertsWeights::load_prequantized(
-                        cfg,
-                        vb,
-                        quantization_config,
-                    )?)
-                } else {
-                    MoEExpertsBackendImpl::Fast(FastExpertsWeights::load_unquantized(
-                        cfg, experts_vb, comm,
+        let backend_impl =
+            match MoEExpertsBackend::resolve(&choice) {
+                MoEExpertsBackend::Fused => {
+                    let mut stacked = StackedExpertWeights::from_checkpoint(
+                        &ExpertCheckpoint::new(cfg, experts_vb.clone(), comm)?,
+                    )?;
+                    if let Some(ref devs) = expert_devices {
+                        stacked = stacked.with_expert_devices(Some(devs.as_slice()))?;
+                    }
+                    MoEExpertsBackendImpl::Fused(FusedExpertsWeights { w: stacked })
+                }
+                #[cfg(feature = "cutile")]
+                MoEExpertsBackend::Cutile => {
+                    MoEExpertsBackendImpl::Cutile(CutileExpertsWeights::from_checkpoint(
+                        &ExpertCheckpoint::new(cfg, experts_vb.clone(), comm)?,
+                        expert_devices.as_deref(),
                     )?)
                 }
-            }
-        };
+                #[cfg(feature = "cuda")]
+                MoEExpertsBackend::Cutlass => {
+                    MoEExpertsBackendImpl::Cutlass(CutlassExpertsWeights::from_checkpoint(
+                        &ExpertCheckpoint::new(cfg, experts_vb.clone(), comm)?,
+                        expert_devices.as_deref(),
+                    )?)
+                }
+                MoEExpertsBackend::Fast => {
+                    if experts_are_prequantized(quantization_config, &experts_vb) {
+                        MoEExpertsBackendImpl::Fast(FastExpertsWeights::load_prequantized(
+                            cfg,
+                            vb,
+                            quantization_config,
+                        )?)
+                    } else {
+                        MoEExpertsBackendImpl::Fast(FastExpertsWeights::load_unquantized(
+                            cfg,
+                            experts_vb,
+                            comm,
+                            expert_devices.as_deref(),
+                        )?)
+                    }
+                }
+            };
 
         Ok(Self::from_backend(backend_impl, cfg, comm, act, None))
     }
@@ -193,12 +202,14 @@ impl MoEExperts {
             MoEExpertsBackend::Cutile => {
                 MoEExpertsBackendImpl::Cutile(CutileExpertsWeights::from_checkpoint(
                     &ExpertCheckpoint::new(cfg, experts_vb.clone(), comm)?,
+                    None,
                 )?)
             }
             #[cfg(feature = "cuda")]
             MoEExpertsBackend::Cutlass => {
                 MoEExpertsBackendImpl::Cutlass(CutlassExpertsWeights::from_checkpoint(
                     &ExpertCheckpoint::new(cfg, experts_vb.clone(), comm)?,
+                    None,
                 )?)
             }
             MoEExpertsBackend::Fast => {
@@ -208,7 +219,7 @@ impl MoEExperts {
                     );
                 }
                 MoEExpertsBackendImpl::Fast(FastExpertsWeights::load_unquantized(
-                    cfg, experts_vb, comm,
+                    cfg, experts_vb, comm, None,
                 )?)
             }
         };
