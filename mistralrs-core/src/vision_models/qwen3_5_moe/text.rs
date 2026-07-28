@@ -355,6 +355,7 @@ impl SparseMoeBlock {
             },
             None,
             None,
+            None,
         )?;
 
         let mut y = self.experts.forward(xs, topk.values, &topk.indices)?;

@@ -292,6 +292,7 @@ impl GraniteTopKGating {
             },
             None,
             None,
+            None,
         )?;
         let selected_experts = topk.indices.to_vec2::<u32>()?;
         let routing_weights = topk

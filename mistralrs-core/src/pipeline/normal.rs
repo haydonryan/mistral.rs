@@ -860,6 +860,20 @@ impl Loader for NormalLoader {
         } else {
             (None, None)
         };
+
+        // Set per-layer expert CPU masks from topology.
+        if let Some(ref topology) = self.config.topology {
+            let num_layers = model.config().num_layers;
+            let masks: Vec<Option<Vec<usize>>> = (0..num_layers)
+                .map(|layer_idx| {
+                    topology
+                        .layer_for(layer_idx)
+                        .and_then(|lt| lt.expert_cpu_indices.clone())
+                })
+                .collect();
+            model.set_expert_cpu_masks(masks);
+        }
+
         Ok(Arc::new(Mutex::new(NormalPipeline {
             model,
             tokenizer: tokenizer.into(),

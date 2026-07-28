@@ -494,6 +494,7 @@ impl MoeGate {
                 },
                 None,
                 None,
+                None,
             )?;
             return Ok((topk.indices, topk.values));
         }

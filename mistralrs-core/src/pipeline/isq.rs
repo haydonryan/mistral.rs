@@ -728,6 +728,16 @@ pub trait IsqModel {
     /// When set, every forward pass through an MoE block records the top-k expert
     /// IDs and routing weights. The default implementation is a no-op.
     fn enable_router_statistics(&mut self, _stats: SharedRouterStatistics) {}
+
+    /// Set per-layer expert CPU indices for router masking.
+    ///
+    /// `masks` is a vector indexed by layer number; each entry is either `None` (no CPU experts
+    /// in that layer) or `Some(indices)` listing the CPU-only expert indices. When set, the router
+    /// logits for those experts are masked to -inf during MoE routing, preventing tokens from being
+    /// routed to CPU-resident experts.
+    ///
+    /// The default implementation is a no-op.
+    fn set_expert_cpu_masks(&mut self, _masks: Vec<Option<Vec<usize>>>) {}
 }
 
 /// Trait for loading models with ISQ.

@@ -347,6 +347,8 @@ struct MoeMlp {
     experts: MoEExperts,
     num_experts_per_tok: usize,
     norm_topk_prob: bool,
+    /// Indices of CPU-only experts that should be masked out during routing.
+    expert_cpu_indices: Option<Vec<usize>>,
 }
 
 impl MoeMlp {
@@ -356,6 +358,7 @@ impl MoeMlp {
         layer_device: Device,
         comm: &Arc<mistralrs_quant::Comm>,
         loading_isq: bool,
+        expert_cpu_indices: Option<Vec<usize>>,
     ) -> Result<Self> {
         // Load gate
         let gate = layers::linear_no_bias(
@@ -387,6 +390,7 @@ impl MoeMlp {
             experts,
             num_experts_per_tok: cfg.num_experts_per_tok,
             norm_topk_prob: cfg.norm_topk_prob,
+            expert_cpu_indices,
         })
     }
 
@@ -395,6 +399,14 @@ impl MoeMlp {
         let xs_flat = xs.reshape(((), hidden_dim))?;
 
         let router_logits = self.gate.forward(&xs_flat)?;
+
+        let num_experts = router_logits.dims().last().copied().unwrap_or(0);
+        let expert_mask = crate::ops::build_expert_mask_tensor(
+            self.expert_cpu_indices.as_deref(),
+            num_experts,
+            router_logits.device(),
+        )?;
+
         let topk = crate::ops::moe_router_topk(
             &router_logits,
             crate::ops::MoeRouterTopKConfig {
@@ -408,6 +420,7 @@ impl MoeMlp {
             },
             None,
             None,
+            expert_mask.as_ref(),
         )?;
 
         let ys = self.experts.forward(xs, topk.values, &topk.indices)?;
@@ -474,7 +487,7 @@ impl DecoderLayer {
                 .cloned()
                 .unwrap_or(real_device);
 
-            MoeOrMlp::Moe(MoeMlp::new(cfg, vb, layer_device, comm, loading_isq)?)
+            MoeOrMlp::Moe(MoeMlp::new(cfg, vb, layer_device, comm, loading_isq, None)?)
         } else {
             MoeOrMlp::Mlp(Mlp::new(
                 cfg,
@@ -775,6 +788,16 @@ impl IsqModel for Model {
         for layer in self.layers.iter_mut() {
             if let MoeOrMlp::Moe(moe) = &mut layer.mlp {
                 moe.experts.attach_router_statistics(stats.clone());
+            }
+        }
+    }
+
+    fn set_expert_cpu_masks(&mut self, masks: Vec<Option<Vec<usize>>>) {
+        for (layer_idx, mask) in masks.into_iter().enumerate() {
+            if let Some(layer) = self.layers.get_mut(layer_idx) {
+                if let MoeOrMlp::Moe(ref mut moe) = layer.mlp {
+                    moe.expert_cpu_indices = mask;
+                }
             }
         }
     }

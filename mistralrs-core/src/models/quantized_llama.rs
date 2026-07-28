@@ -74,6 +74,7 @@ impl MlpOrMoe {
                     },
                     None,
                     None,
+                    None,
                 )?;
                 let selected_experts = topk.indices.to_vec2::<u32>()?;
                 let routing_weights = topk.values.to_dtype(DType::F32)?.to_vec2::<f32>()?;

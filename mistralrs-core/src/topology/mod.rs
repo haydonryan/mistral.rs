@@ -15,6 +15,7 @@ const DEVICE_PATTERN: &str = r"^(cpu|cuda\[(\d+)\]|metal\[(\d+)\])$";
 pub struct DeserLayerTopology {
     isq: Option<String>,
     device: Option<String>,
+    expert_cpu_indices: Option<Vec<usize>>,
 }
 
 #[derive(Deserialize)]
@@ -24,6 +25,7 @@ pub struct DeserTopology(IndexMap<String, DeserLayerTopology>);
 pub struct LayerTopology {
     pub isq: Option<IsqType>,
     pub device: Option<Device>,
+    pub expert_cpu_indices: Option<Vec<usize>>,
 }
 
 #[derive(PartialEq, Eq, Debug)]
@@ -107,8 +109,17 @@ impl Topology {
 
         let mut range_layers = Vec::new();
         let mut pattern_layers = Vec::new();
-        for (index, (selector, DeserLayerTopology { isq, device })) in
-            deser.0.into_iter().enumerate()
+        for (
+            index,
+            (
+                selector,
+                DeserLayerTopology {
+                    isq,
+                    device,
+                    expert_cpu_indices,
+                },
+            ),
+        ) in deser.0.into_iter().enumerate()
         {
             let parsed_isq = if let Some(isq) = isq {
                 Some(parse_isq_value(&isq, None).map_err(anyhow::Error::msg)?)
@@ -148,6 +159,7 @@ impl Topology {
                     LayerTopology {
                         isq: parsed_isq,
                         device: parsed_device,
+                        expert_cpu_indices: expert_cpu_indices.clone(),
                     },
                 ));
                 continue;
@@ -175,6 +187,7 @@ impl Topology {
                 LayerTopology {
                     isq: parsed_isq,
                     device: parsed_device,
+                    expert_cpu_indices: expert_cpu_indices.clone(),
                 },
             ));
         }
@@ -218,6 +231,13 @@ impl Topology {
 
     pub fn layer_for(&self, layer: usize) -> Option<&LayerTopology> {
         self.layers.get(layer).and_then(|lt| lt.as_ref())
+    }
+
+    pub fn expert_cpu_mask_for_layer(&self, layer: usize) -> Option<&[usize]> {
+        self.layers
+            .get(layer)
+            .and_then(|lt| lt.as_ref())
+            .and_then(|lt| lt.expert_cpu_indices.as_deref())
     }
 
     pub fn match_for_name(&self, name: &str) -> Option<LayerTopology> {

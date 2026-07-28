@@ -322,6 +322,7 @@ impl TextMoe {
             },
             None,
             None,
+            None,
         )?;
 
         let routed_out = self

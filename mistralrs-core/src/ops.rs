@@ -232,20 +232,62 @@ pub struct MoeRouterTopKConfig {
     pub logit_clip: Option<(f32, f32)>,
 }
 
+/// Build an expert mask tensor from a list of CPU-only expert indices.
+///
+/// Returns `None` when `cpu_indices` is `None` or empty.
+/// Otherwise returns a `[num_experts]` f32 tensor where mask[i] = 1.0 for CPU-only experts
+/// and 0.0 for GPU experts.
+pub fn build_expert_mask_tensor(
+    cpu_indices: Option<&[usize]>,
+    num_experts: usize,
+    device: &candle_core::Device,
+) -> Result<Option<Tensor>> {
+    let Some(cpu_indices) = cpu_indices else {
+        return Ok(None);
+    };
+    if cpu_indices.is_empty() {
+        return Ok(None);
+    }
+    let mut mask_data = vec![0.0f32; num_experts];
+    for &idx in cpu_indices {
+        if idx < num_experts {
+            mask_data[idx] = 1.0;
+        }
+    }
+    let mask = Tensor::from_slice(&mask_data, (num_experts,), device)?;
+    Ok(Some(mask))
+}
+
 pub fn moe_router_topk(
     logits: &Tensor,
     config: MoeRouterTopKConfig,
     selection_bias: Option<&Tensor>,
     expert_scale: Option<&Tensor>,
+    expert_mask: Option<&Tensor>,
 ) -> Result<TopKOutput> {
     #[cfg(feature = "cuda")]
-    if let Some(topk) =
-        cuda_moe_router_topk_if_supported(logits, config, selection_bias, expert_scale)?
-    {
+    if let Some(topk) = cuda_moe_router_topk_if_supported(
+        logits,
+        config,
+        selection_bias,
+        expert_scale,
+        expert_mask,
+    )? {
         return Ok(topk);
     }
 
     let logits = logits.to_dtype(DType::F32)?;
+    // Apply expert mask: set logits for CPU-only experts to -inf so they are never selected.
+    let logits = if let Some(mask) = expert_mask {
+        let mask = mask.to_dtype(DType::F32)?.contiguous()?;
+        let neg_inf = Tensor::full(f32::NEG_INFINITY, mask.shape(), mask.device())?;
+        // Where mask > 0, replace with -inf; otherwise keep original.
+        let mask = mask.broadcast_as(logits.shape())?;
+        let neg_inf = neg_inf.broadcast_as(logits.shape())?;
+        mask.where_cond(&neg_inf, &logits)?
+    } else {
+        logits
+    };
     let logits = match config.logit_clip {
         Some((min, max)) => logits.clamp(min as f64, max as f64)?,
         None => logits,
@@ -322,6 +364,7 @@ pub fn cuda_moe_router_topk_if_supported(
     config: MoeRouterTopKConfig,
     selection_bias: Option<&Tensor>,
     expert_scale: Option<&Tensor>,
+    expert_mask: Option<&Tensor>,
 ) -> Result<Option<TopKOutput>> {
     if !logits.device().is_cuda() {
         return Ok(None);
@@ -333,7 +376,7 @@ pub fn cuda_moe_router_topk_if_supported(
     if !cuda_moe_router_topk_supports_experts(n_experts) {
         return Ok(None);
     }
-    cuda_moe_router_topk(logits, config, selection_bias, expert_scale).map(Some)
+    cuda_moe_router_topk(logits, config, selection_bias, expert_scale, expert_mask).map(Some)
 }
 
 #[cfg(feature = "cuda")]
@@ -343,13 +386,26 @@ pub fn cuda_moe_router_topk(
     config: MoeRouterTopKConfig,
     selection_bias: Option<&Tensor>,
     expert_scale: Option<&Tensor>,
+    expert_mask: Option<&Tensor>,
 ) -> Result<TopKOutput> {
     use candle_core::backend::BackendStorage;
     use candle_core::cuda_backend::cudarc::driver::{DevicePtr, DevicePtrMut};
     use candle_core::cuda_backend::CudaStorageSlice;
     use std::ffi::c_void;
 
-    let logits = logits.contiguous()?;
+    let logits = if let Some(mask) = expert_mask {
+        // Apply expert mask on device before CUDA kernel
+        let mask = mask.to_dtype(logits.dtype())?.contiguous()?;
+        let neg_inf = Tensor::full(f32::NEG_INFINITY, mask.shape(), mask.device())?
+            .to_dtype(logits.dtype())?;
+        let mask_bcast = mask.broadcast_as(logits.shape())?;
+        let neg_inf_bcast = neg_inf.broadcast_as(logits.shape())?;
+        mask_bcast
+            .where_cond(&neg_inf_bcast, &logits)?
+            .contiguous()?
+    } else {
+        logits.contiguous()?
+    };
     let dims = logits.dims();
     let n_experts = *dims
         .last()

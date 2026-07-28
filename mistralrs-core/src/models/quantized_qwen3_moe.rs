@@ -66,6 +66,7 @@ impl FusedMoe {
             },
             None,
             None,
+            None,
         )?;
         let (scores, indices) = (topk.values, topk.indices);
 

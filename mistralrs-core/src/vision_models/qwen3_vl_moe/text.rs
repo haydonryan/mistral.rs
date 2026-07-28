@@ -150,6 +150,7 @@ impl MoeMlp {
             },
             None,
             None,
+            None,
         )?;
 
         let ys = self.experts.forward(xs, topk.values, &topk.indices)?;

@@ -228,6 +228,7 @@ impl Gemma4Router {
             },
             None,
             Some(per_expert_scale),
+            None,
         )?;
         Ok((topk.values, topk.indices))
     }

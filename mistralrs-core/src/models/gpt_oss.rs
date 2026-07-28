@@ -395,6 +395,7 @@ impl GptOssMoE {
             },
             None,
             None,
+            None,
         )?;
         let (topk_weights, topk_ids) = (topk.values, topk.indices);
 
