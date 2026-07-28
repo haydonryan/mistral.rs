@@ -20,7 +20,8 @@ use clap_complete::generate;
 use args::{resolve_model_type, resolve_quantize_model_type, CacheCommand, Cli, Command};
 use commands::{
     run_bench, run_cache_delete, run_cache_list, run_doctor, run_from_config, run_interactive,
-    run_login, run_quantize, run_server, run_tune, run_uninstall, run_update, BenchRunConfig,
+    run_login, run_profile_experts, run_quantize, run_server, run_tune, run_uninstall, run_update,
+    BenchRunConfig, ProfileConfig,
 };
 use mistralrs_core::{initialize_mistralrs_logging, LogVerbosity};
 
@@ -149,6 +150,34 @@ async fn main() -> Result<()> {
                     depths: depth,
                     iterations,
                     warmup,
+                },
+            )
+            .await?;
+        }
+
+        Command::Profile {
+            model_type,
+            default_model,
+            stats_output,
+            topology_output,
+            vram_gb,
+            kv_cache_reserve,
+            profile_tokens,
+            num_experts,
+            num_moe_layers,
+        } => {
+            let model_type = resolve_model_type(model_type, default_model)?;
+            run_profile_experts(
+                model_type,
+                cli.global,
+                ProfileConfig {
+                    stats_output: Some(stats_output),
+                    topology_output: Some(topology_output),
+                    vram_gb,
+                    kv_cache_reserve,
+                    profile_tokens,
+                    num_experts,
+                    num_moe_layers,
                 },
             )
             .await?;

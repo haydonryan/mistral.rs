@@ -219,6 +219,47 @@ pub enum Command {
         #[arg(short, long)]
         yes: bool,
     },
+
+    /// Profile MoE expert invocation statistics and generate a placement topology.
+    /// Runs inference on a dataset, collects per-expert routing data, ranks experts
+    /// by invocation frequency, and generates a topology YAML that places hot
+    /// experts on GPU and cold experts on CPU based on a VRAM budget.
+    Profile {
+        #[command(subcommand)]
+        model_type: Option<ModelType>,
+
+        /// Default model options (used when model type is not specified)
+        #[command(flatten)]
+        default_model: DefaultModelOptions,
+
+        /// Path to write the router statistics CSV.
+        #[arg(long, default_value = "expert_stats.csv")]
+        stats_output: PathBuf,
+
+        /// Path to write the generated topology YAML.
+        #[arg(long, default_value = "expert_topology.yml")]
+        topology_output: PathBuf,
+
+        /// VRAM budget in GB for GPU expert placement.
+        #[arg(long, default_value_t = 96.0)]
+        vram_gb: f64,
+
+        /// KV cache reserve fraction (0.0-1.0).
+        #[arg(long, default_value_t = 0.1)]
+        kv_cache_reserve: f64,
+
+        /// Number of tokens to generate during profiling.
+        #[arg(long, default_value_t = 512)]
+        profile_tokens: usize,
+
+        /// Number of experts per MoE layer (auto-detected if absent).
+        #[arg(long)]
+        num_experts: Option<usize>,
+
+        /// Number of MoE layers (auto-detected if absent).
+        #[arg(long)]
+        num_moe_layers: Option<usize>,
+    },
 }
 
 /// Cache management subcommands
