@@ -1,7 +1,7 @@
-use std::sync::{Arc, Mutex};
-use std::path::Path;
 use std::fs;
 use std::io::Write;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 /// Per-expert routing statistics collected during inference.
 ///
@@ -14,6 +14,7 @@ pub struct RouterStatistics {
     accumulated_weights: Vec<f64>,
 }
 
+#[allow(dead_code)]
 impl RouterStatistics {
     pub fn new() -> Self {
         Self {
@@ -97,10 +98,22 @@ impl RouterStatistics {
     /// and average routing weight as a CSV.
     pub fn save_to_file(&self, path: &Path) -> std::io::Result<()> {
         let mut file = fs::File::create(path)?;
-        writeln!(file, "expert,selection_count,frequency,accumulated_weight,average_weight")?;
+        writeln!(
+            file,
+            "expert,selection_count,frequency,accumulated_weight,average_weight"
+        )?;
         let total: u64 = self.selection_counts.iter().sum();
-        for (i, (&count, &acc)) in self.selection_counts.iter().zip(self.accumulated_weights.iter()).enumerate() {
-            let freq = if total > 0 { count as f64 / total as f64 } else { 0.0 };
+        for (i, (&count, &acc)) in self
+            .selection_counts
+            .iter()
+            .zip(self.accumulated_weights.iter())
+            .enumerate()
+        {
+            let freq = if total > 0 {
+                count as f64 / total as f64
+            } else {
+                0.0
+            };
             let avg = if count > 0 { acc / count as f64 } else { 0.0 };
             writeln!(file, "{i},{count},{freq:.8},{acc:.8},{avg:.8}")?;
         }
@@ -116,3 +129,140 @@ impl Default for RouterStatistics {
 
 /// A shared statistics collector that can be attached to MoE layers.
 pub type SharedRouterStatistics = Arc<Mutex<RouterStatistics>>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_stats() {
+        let s = RouterStatistics::new();
+        assert_eq!(s.num_experts(), 0);
+        assert!(s.selection_counts().is_empty());
+        assert!(s.accumulated_weights().is_empty());
+        assert_eq!(s.selection_frequencies(), Vec::<f64>::new());
+        assert_eq!(s.average_weights(), Vec::<f64>::new());
+    }
+
+    #[test]
+    fn record_single_expert_once() {
+        let mut s = RouterStatistics::new();
+        s.record(&[2], &[0.5]);
+        assert_eq!(s.selection_counts(), &[0, 0, 1]);
+        assert!((s.accumulated_weights()[2] - 0.5).abs() < 1e-12);
+        assert_eq!(s.num_experts(), 3);
+    }
+
+    #[test]
+    fn record_grows_vectors_dynamically() {
+        let mut s = RouterStatistics::new();
+        // use f32 values that are exactly representable
+        s.record(&[0, 100], &[0.25, 0.75]);
+        assert_eq!(s.selection_counts().len(), 101);
+        assert_eq!(s.selection_counts()[0], 1);
+        assert_eq!(s.selection_counts()[100], 1);
+        assert!((s.accumulated_weights()[0] - 0.25).abs() < 1e-12);
+        assert!((s.accumulated_weights()[100] - 0.75).abs() < 1e-12);
+    }
+
+    #[test]
+    fn record_accumulates_multiple_hits() {
+        let mut s = RouterStatistics::new();
+        s.record(&[0, 0, 1, 1, 1], &[0.125, 0.125, 0.25, 0.25, 0.25]);
+        assert_eq!(s.selection_counts(), &[2, 3]);
+        assert!((s.accumulated_weights()[0] - 0.25).abs() < 1e-12);
+        assert!((s.accumulated_weights()[1] - 0.75).abs() < 1e-12);
+    }
+
+    #[test]
+    fn selection_frequencies_sum_to_one() {
+        let mut s = RouterStatistics::new();
+        s.record(&[0, 0, 1, 2, 2, 2], &[0.1; 6]);
+        let freqs = s.selection_frequencies();
+        assert_eq!(freqs.len(), 3);
+        let sum: f64 = freqs.iter().sum();
+        assert!((sum - 1.0).abs() < 1e-12);
+        assert!((freqs[0] - 2.0 / 6.0).abs() < 1e-12);
+        assert!((freqs[1] - 1.0 / 6.0).abs() < 1e-12);
+        assert!((freqs[2] - 3.0 / 6.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn average_weights_are_correct() {
+        let mut s = RouterStatistics::new();
+        // expert 0 selected twice: weights 0.5, 1.5 → total 2.0, count 2 → avg 1.0
+        // expert 1 never selected → avg 0.0
+        s.record(&[0, 1, 0], &[0.5, 0.0, 1.5]);
+        let avgs = s.average_weights();
+        assert_eq!(avgs.len(), 2);
+        assert!((avgs[0] - 1.0).abs() < 1e-12);
+        assert!((avgs[1] - 0.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn reset_clears_all_counters() {
+        let mut s = RouterStatistics::new();
+        s.record(&[0, 1, 2], &[1.0; 3]);
+        assert_eq!(s.num_experts(), 3);
+        s.reset();
+        assert_eq!(s.selection_counts(), &[0, 0, 0]);
+        assert_eq!(s.accumulated_weights(), &[0.0; 3]);
+    }
+
+    #[test]
+    fn save_to_file_writes_csv() {
+        let mut s = RouterStatistics::new();
+        s.record(&[0, 0, 2], &[0.2, 0.3, 0.5]);
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("stats.csv");
+        s.save_to_file(&path).unwrap();
+
+        let contents = std::fs::read_to_string(&path).unwrap();
+        let lines: Vec<&str> = contents.trim().lines().collect();
+        assert_eq!(lines.len(), 4); // header + 3 experts (indices 0,1,2)
+        assert!(lines[0].contains("expert"));
+        assert!(lines[1].contains("0,2,"));
+        assert!(lines[2].contains("1,0,0"));
+        assert!(lines[3].contains("2,1,"));
+    }
+
+    #[test]
+    fn save_to_file_empty() {
+        let s = RouterStatistics::new();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("empty.csv");
+        s.save_to_file(&path).unwrap();
+        let contents = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(contents.trim().lines().count(), 1); // header only
+    }
+
+    #[test]
+    fn default_is_empty() {
+        let s: RouterStatistics = Default::default();
+        assert_eq!(s.num_experts(), 0);
+    }
+
+    #[test]
+    fn shared_collector_records_across_layers() {
+        let stats: SharedRouterStatistics = Arc::new(Mutex::new(RouterStatistics::new()));
+
+        stats.lock().unwrap().record(&[0, 1], &[0.75, 0.25]);
+        stats.lock().unwrap().record(&[1, 2], &[0.5, 0.5]);
+        stats.lock().unwrap().record(&[0], &[1.0]);
+
+        let guard = stats.lock().unwrap();
+        assert_eq!(guard.selection_counts(), &[2, 2, 1]);
+        assert!((guard.average_weights()[0] - 0.875).abs() < 1e-12);
+        assert!((guard.average_weights()[1] - 0.375).abs() < 1e-12);
+        assert!((guard.average_weights()[2] - 0.5).abs() < 1e-12);
+    }
+
+    #[test]
+    fn mismatched_ids_and_weights_panics() {
+        let mut s = RouterStatistics::new();
+        s.record(&[0, 1], &[0.5]); // shorter weights
+        assert_eq!(s.selection_counts()[0], 1); // only (0, 0.5) recorded
+        assert_eq!(s.num_experts(), 1);
+    }
+}

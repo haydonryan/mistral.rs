@@ -557,7 +557,10 @@ impl Model {
 impl IsqModel for Model {
     fn enable_router_statistics(&mut self, stats: SharedRouterStatistics) {
         for layer in self.layers.iter_mut() {
-            layer.block_sparse_moe.experts.attach_router_statistics(stats.clone());
+            layer
+                .block_sparse_moe
+                .experts
+                .attach_router_statistics(stats.clone());
         }
     }
 

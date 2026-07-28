@@ -10,7 +10,7 @@ use mistralrs_quant::{
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, sync::Arc};
 
-use crate::moe::{MoEExperts, MoEExpertsConfig};
+use crate::moe::{MoEExperts, MoEExpertsConfig, SharedRouterStatistics};
 use crate::{
     amoe::AnyMoeBaseModelMixin,
     attention::{AttentionMask, SdpaParams},
@@ -769,6 +769,14 @@ impl IsqModel for Model {
         }
 
         uvb.to_safetensors()
+    }
+
+    fn enable_router_statistics(&mut self, stats: SharedRouterStatistics) {
+        for layer in self.layers.iter_mut() {
+            if let MoeOrMlp::Moe(moe) = &mut layer.mlp {
+                moe.experts.attach_router_statistics(stats.clone());
+            }
+        }
     }
 }
 

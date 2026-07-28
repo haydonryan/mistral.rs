@@ -24,7 +24,7 @@ use crate::{
         mla_cache_forward, mla_decode_forward, should_use_mla_cache, should_use_mla_decode,
         MlaWeights,
     },
-    moe::{MoEExperts, MoEExpertsConfig},
+    moe::{MoEExperts, MoEExpertsConfig, SharedRouterStatistics},
     ops::{SplitOp, TopKLastDimOp, TopKOutput},
     paged_attention::{AttentionImplementation, ModelConfigMetadata, PagedAttention},
     pipeline::{
@@ -1074,6 +1074,14 @@ impl IsqModel for DeepSeekV3 {
         }
 
         Some(uvb.to_safetensors())
+    }
+
+    fn enable_router_statistics(&mut self, stats: SharedRouterStatistics) {
+        for layer in self.layers.iter_mut() {
+            if let MoeOrMlp::Moe(moe) = &mut layer.moe_or_mlp {
+                moe.experts.attach_router_statistics(stats.clone());
+            }
+        }
     }
 }
 

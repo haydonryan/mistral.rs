@@ -15,12 +15,12 @@ use super::{
     Qwen2Loader, Qwen3Loader, Qwen3MoELoader, Qwen3NextLoader, SmolLm3Loader, Starcoder2Loader,
 };
 use crate::amoe::AnyMoeExpertType;
-use crate::moe::SharedRouterStatistics;
 use crate::attention::ATTENTION_CHUNK_SIZE;
 use crate::device_map::{self, DeviceMapper};
 use crate::distributed::{self, WorkerTransferData};
 use crate::kv_cache::{FullCacheManager, HybridCacheManager, NormalCacheManager};
 use crate::lora::Ordering;
+use crate::moe::SharedRouterStatistics;
 use crate::paged_attention::{calculate_cache_config, AttentionImplementation, CacheEngine};
 use crate::pipeline::chat_template::{calculate_eos_tokens, GenerationConfig};
 #[cfg(feature = "cuda")]
@@ -851,7 +851,9 @@ impl Loader for NormalLoader {
         } else {
             paths.get_weight_filenames().to_vec()
         };
-        let (router_statistics, collect_statistics_path) = if let Some(ref path) = self.config.collect_statistics {
+        let (router_statistics, collect_statistics_path) = if let Some(ref path) =
+            self.config.collect_statistics
+        {
             let stats: SharedRouterStatistics = Arc::new(std::sync::Mutex::new(Default::default()));
             model.enable_router_statistics(stats.clone());
             (Some(stats), Some(path.clone()))
@@ -1198,10 +1200,15 @@ impl NormalPipeline {
 
 impl NormalPipeline {
     pub fn save_router_statistics(&self) {
-        if let (Some(ref path), Some(ref stats)) = (&self.collect_statistics_path, &self.router_statistics) {
+        if let (Some(ref path), Some(ref stats)) =
+            (&self.collect_statistics_path, &self.router_statistics)
+        {
             let stats = stats.lock().unwrap();
             if let Err(e) = stats.save_to_file(path) {
-                tracing::warn!("Failed to save router statistics to {}: {e}", path.display());
+                tracing::warn!(
+                    "Failed to save router statistics to {}: {e}",
+                    path.display()
+                );
             } else {
                 tracing::info!("Saved router statistics to {}", path.display());
             }

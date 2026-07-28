@@ -16,7 +16,7 @@ use crate::{
     attention::{AttentionMask, SdpaParams},
     device_map::{DeviceMappedMask, DeviceMapper},
     layers::{apply_rotary_q, embedding, Activation, CausalMasker, Mlp, RmsNorm, Sdpa},
-    moe::{MoEExperts, MoEExpertsConfig},
+    moe::{MoEExperts, MoEExpertsConfig, SharedRouterStatistics},
     ops::TopKLastDimOp,
     paged_attention::{AttentionImplementation, ModelConfigMetadata, PagedAttention},
     pipeline::{
@@ -926,6 +926,14 @@ impl IsqModel for Glm4Moe {
         }
 
         Some(uvb.to_safetensors())
+    }
+
+    fn enable_router_statistics(&mut self, stats: SharedRouterStatistics) {
+        for layer in self.layers.iter_mut() {
+            if let MoeOrMlp::Moe(moe) = &mut layer.moe_or_mlp {
+                moe.experts.attach_router_statistics(stats.clone());
+            }
+        }
     }
 }
 

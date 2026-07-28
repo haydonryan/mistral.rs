@@ -23,7 +23,7 @@ use crate::{
     },
     layers::{embedding, linear_no_bias, CausalMasker, GemmaRmsNorm, RotaryEmbedding, Sdpa},
     layers_masker::PastKvLenCache,
-    moe::{MoEExperts, MoEExpertsConfig},
+    moe::{MoEExperts, MoEExpertsConfig, SharedRouterStatistics},
     paged_attention::{AttentionImplementation, ModelConfigMetadata, PagedAttention},
     pipeline::{
         text_models_inputs_processor::{FlashParams, PagedAttentionInputMetadata},
@@ -962,6 +962,12 @@ impl IsqModel for Model {
         }
 
         uvb.to_safetensors()
+    }
+
+    fn enable_router_statistics(&mut self, stats: SharedRouterStatistics) {
+        for layer in self.layers.iter_mut() {
+            layer.moe.experts.attach_router_statistics(stats.clone());
+        }
     }
 }
 

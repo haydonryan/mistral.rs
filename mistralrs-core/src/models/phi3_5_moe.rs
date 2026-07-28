@@ -18,7 +18,7 @@ use crate::{
         PhiRotaryEmbedding, Sdpa,
     },
     layers_masker::masked_fill,
-    moe::{MoEExperts, MoEExpertsConfig},
+    moe::{MoEExperts, MoEExpertsConfig, SharedRouterStatistics},
     paged_attention::{AttentionImplementation, ModelConfigMetadata, PagedAttention},
     pipeline::{
         text_models_inputs_processor::{FlashParams, PagedAttentionInputMetadata},
@@ -644,6 +644,12 @@ impl IsqModel for Model {
         }
 
         Some(uvb.to_safetensors())
+    }
+
+    fn enable_router_statistics(&mut self, stats: SharedRouterStatistics) {
+        for layer in self.layers.iter_mut() {
+            layer.mlp.experts.attach_router_statistics(stats.clone());
+        }
     }
 }
 
