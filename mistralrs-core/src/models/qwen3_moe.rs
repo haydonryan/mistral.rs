@@ -413,13 +413,6 @@ impl MoeMlp {
 
         let router_logits = self.gate.forward(&xs_flat)?;
 
-        let num_experts = router_logits.dims().last().copied().unwrap_or(0);
-        let expert_mask = crate::ops::build_expert_mask_tensor(
-            self.expert_cpu_indices.as_deref(),
-            num_experts,
-            router_logits.device(),
-        )?;
-
         let topk = crate::ops::moe_router_topk(
             &router_logits,
             crate::ops::MoeRouterTopKConfig {
@@ -433,7 +426,7 @@ impl MoeMlp {
             },
             None,
             None,
-            expert_mask.as_ref(),
+            None,
         )?;
 
         let ys = self.experts.forward(xs, topk.values, &topk.indices)?;
