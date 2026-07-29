@@ -97,6 +97,13 @@ impl RouterStatistics {
         }
     }
 
+    /// Precision-safe u64→f64 conversion for statistics display.
+    /// Precision loss for values > 2^53 is acceptable for diagnostics.
+    #[allow(clippy::cast_precision_loss)]
+    fn u64_as_f64(x: u64) -> f64 {
+        x as f64
+    }
+
     /// Save a human-readable summary to `path`.
     ///
     /// Writes per-expert selection count, frequency, accumulated weight,
@@ -115,11 +122,15 @@ impl RouterStatistics {
             .enumerate()
         {
             let freq = if total > 0 {
-                count as f64 / total as f64
+                Self::u64_as_f64(count) / Self::u64_as_f64(total)
             } else {
                 0.0
             };
-            let avg = if count > 0 { acc / count as f64 } else { 0.0 };
+            let avg = if count > 0 {
+                acc / Self::u64_as_f64(count)
+            } else {
+                0.0
+            };
             writeln!(file, "{i},{count},{freq:.8},{acc:.8},{avg:.8}")?;
         }
         Ok(())
