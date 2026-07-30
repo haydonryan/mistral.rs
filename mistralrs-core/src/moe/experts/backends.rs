@@ -57,6 +57,7 @@ fn gated_act(act: Activation) -> mistralrs_quant::moe::cuda::GatedAct {
 }
 
 /// Gather-based experts (Metal / CPU / ISQ / pre-quantized).
+#[derive(Clone)]
 pub(super) struct FastExpertsWeights {
     pub(super) fused_gate_proj: Arc<dyn QuantMethod>,
     pub(super) fused_up_proj: Arc<dyn QuantMethod>,
