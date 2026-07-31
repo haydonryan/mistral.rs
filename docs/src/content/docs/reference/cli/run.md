@@ -33,6 +33,7 @@ mistralrs run [OPTIONS] [COMMAND]
 | `--isq-organization <ISQ_ORGANIZATION>` |  | ISQ organization strategy: default or moqe |
 | `--imatrix <IMATRIX>` |  | imatrix file for enhanced quantization |
 | `--calibration-file <CALIBRATION_FILE>` |  | Calibration file for imatrix generation |
+| `--collect-statistics <COLLECT_STATISTICS>` |  | Collect router statistics during inference and save to this file |
 | `--cpu` | `false` | Force CPU-only execution |
 | `-n, --device-layers <DEVICE_LAYERS>` |  | Device layer mapping (format: ORD:NUM;... e.g., "0:10;1:20") Omit for automatic device mapping |
 | `--topology <TOPOLOGY>` |  | Topology YAML file for device mapping |
@@ -111,6 +112,7 @@ mistralrs run auto [OPTIONS] --model-id <MODEL_ID>
 | `--isq-organization <ISQ_ORGANIZATION>` |  | ISQ organization strategy: default or moqe |
 | `--imatrix <IMATRIX>` |  | imatrix file for enhanced quantization |
 | `--calibration-file <CALIBRATION_FILE>` |  | Calibration file for imatrix generation |
+| `--collect-statistics <COLLECT_STATISTICS>` |  | Collect router statistics during inference and save to this file |
 | `--cpu` | `false` | Force CPU-only execution |
 | `-n, --device-layers <DEVICE_LAYERS>` |  | Device layer mapping (format: ORD:NUM;... e.g., "0:10;1:20") Omit for automatic device mapping |
 | `--topology <TOPOLOGY>` |  | Topology YAML file for device mapping |
@@ -155,6 +157,7 @@ mistralrs run text [OPTIONS] --model-id <MODEL_ID>
 | `--isq-organization <ISQ_ORGANIZATION>` |  | ISQ organization strategy: default or moqe |
 | `--imatrix <IMATRIX>` |  | imatrix file for enhanced quantization |
 | `--calibration-file <CALIBRATION_FILE>` |  | Calibration file for imatrix generation |
+| `--collect-statistics <COLLECT_STATISTICS>` |  | Collect router statistics during inference and save to this file |
 | `--cpu` | `false` | Force CPU-only execution |
 | `-n, --device-layers <DEVICE_LAYERS>` |  | Device layer mapping (format: ORD:NUM;... e.g., "0:10;1:20") Omit for automatic device mapping |
 | `--topology <TOPOLOGY>` |  | Topology YAML file for device mapping |
@@ -196,6 +199,7 @@ mistralrs run multimodal [OPTIONS] --model-id <MODEL_ID>
 | `--isq-organization <ISQ_ORGANIZATION>` |  | ISQ organization strategy: default or moqe |
 | `--imatrix <IMATRIX>` |  | imatrix file for enhanced quantization |
 | `--calibration-file <CALIBRATION_FILE>` |  | Calibration file for imatrix generation |
+| `--collect-statistics <COLLECT_STATISTICS>` |  | Collect router statistics during inference and save to this file |
 | `--cpu` | `false` | Force CPU-only execution |
 | `-n, --device-layers <DEVICE_LAYERS>` |  | Device layer mapping (format: ORD:NUM;... e.g., "0:10;1:20") Omit for automatic device mapping |
 | `--topology <TOPOLOGY>` |  | Topology YAML file for device mapping |
@@ -278,6 +282,7 @@ mistralrs run embedding [OPTIONS] --model-id <MODEL_ID>
 | `--isq-organization <ISQ_ORGANIZATION>` |  | ISQ organization strategy: default or moqe |
 | `--imatrix <IMATRIX>` |  | imatrix file for enhanced quantization |
 | `--calibration-file <CALIBRATION_FILE>` |  | Calibration file for imatrix generation |
+| `--collect-statistics <COLLECT_STATISTICS>` |  | Collect router statistics during inference and save to this file |
 | `--cpu` | `false` | Force CPU-only execution |
 | `-n, --device-layers <DEVICE_LAYERS>` |  | Device layer mapping (format: ORD:NUM;... e.g., "0:10;1:20") Omit for automatic device mapping |
 | `--topology <TOPOLOGY>` |  | Topology YAML file for device mapping |

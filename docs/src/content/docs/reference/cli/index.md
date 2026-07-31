@@ -23,6 +23,7 @@ sidebar:
 | [`mistralrs from-config`](/mistral.rs/reference/cli/from-config/) | Run from a full TOML configuration file |
 | [`mistralrs update`](/mistral.rs/reference/cli/update/) | Update a prebuilt install to the latest release |
 | [`mistralrs uninstall`](/mistral.rs/reference/cli/uninstall/) | Remove a prebuilt install |
+| [`mistralrs profile`](/mistral.rs/reference/cli/profile/) | Profile MoE expert invocation statistics and generate a placement topology. Runs inference on a dataset, collects per-expert routing data, ranks experts by invocation frequency, and generates a topology YAML that places hot experts on GPU and cold experts on CPU based on a VRAM budget |
 
 ## Global options
 
