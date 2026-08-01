@@ -135,7 +135,8 @@ pub fn cached_encode_images(
     let mut hits: Vec<Option<Vec<Tensor>>> = vec![None; n_images];
     let mut miss_indices: Vec<usize> = Vec::new();
     {
-        let mut guard = cache.lock().expect("encoder cache lock poisoned");
+        // A poisoned lock is recoverable via into_inner() instead of panicking.
+        let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
         for (i, &hash) in image_hashes.iter().enumerate() {
             if let Some(cached) = guard.get(modality, hash) {
                 hits[i] = Some(cached);
@@ -166,7 +167,8 @@ pub fn cached_encode_images(
 
     // Phase 3 – store per-image results in cache and fill `hits`.
     {
-        let mut guard = cache.lock().expect("encoder cache lock poisoned");
+        // A poisoned lock is recoverable via into_inner() instead of panicking.
+        let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
         for (batch_idx, &orig_idx) in miss_indices.iter().enumerate() {
             let per_image: Vec<Tensor> = encoded
                 .iter()
@@ -488,6 +490,54 @@ mod tests {
         assert_eq!(
             result2[1].to_vec2::<f32>().unwrap(),
             vec![vec![50.0], vec![60.0]]
+        );
+    }
+
+    #[test]
+    fn test_cached_encode_recovers_from_poisoned_mutex() {
+        let cache = Mutex::new(EncoderCacheManager::new(32));
+
+        // Pre-populate one entry so we can verify hit behavior after recovery.
+        {
+            let mut guard = cache.lock().unwrap();
+            guard.insert(
+                CacheModality::Image,
+                2,
+                vec![Tensor::new(&[200.0f32], &Device::Cpu).unwrap()],
+            );
+        }
+
+        // Poison the mutex by panicking while its guard is held.
+        let poison_result = std::panic::catch_unwind(|| {
+            let _guard = cache.lock().unwrap();
+            panic!("simulated panic while holding encoder cache mutex");
+        });
+        assert!(poison_result.is_err(), "mutex should be poisoned");
+
+        // A subsequent probe/store through cached_encode_images must NOT panic:
+        // the poisoned lock is recovered via into_inner().
+        let pixels = make_pixels(&[10.0, 20.0, 30.0]);
+        let hashes = [1u64, 2, 3];
+        let result = cached_encode_images(CacheModality::Image, &hashes, &pixels, &cache, |pv| {
+            Ok(vec![(pv * 2.0)?])
+        })
+        .unwrap();
+
+        let output = result[0].to_vec2::<f32>().unwrap();
+        // Hash 2 was cached before poisoning and is fetched on the probe path.
+        assert_eq!(output[1], vec![200.0]);
+        // Hashes 1 and 3 are misses that get encoded after recovery.
+        assert_eq!(output[0], vec![20.0]);
+        assert_eq!(output[2], vec![60.0]);
+
+        // The store path ran after recovery: a second call is now a full hit.
+        let result2 = cached_encode_images(CacheModality::Image, &hashes, &pixels, &cache, |_| {
+            panic!("should not be called on full cache hit");
+        })
+        .unwrap();
+        assert_eq!(
+            result2[0].to_vec2::<f32>().unwrap(),
+            vec![vec![20.0], vec![200.0], vec![60.0]]
         );
     }
 }
