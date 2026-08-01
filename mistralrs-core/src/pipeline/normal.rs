@@ -1217,7 +1217,7 @@ impl NormalPipeline {
         if let (Some(ref path), Some(ref stats)) =
             (&self.collect_statistics_path, &self.router_statistics)
         {
-            let stats = stats.lock().unwrap();
+            let stats = stats.lock().unwrap_or_else(|e| e.into_inner());
             if let Err(e) = stats.save_to_file(path) {
                 tracing::warn!(
                     "Failed to save router statistics to {}: {e}",
