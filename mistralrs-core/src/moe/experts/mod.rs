@@ -555,7 +555,16 @@ impl MoEExperts {
         }
 
         // ---- Per-expert device split path with async CPU overlap ----
-        let cpu_backend = &self.cpu_backend.as_ref().unwrap().0;
+        let cpu_backend = &self
+            .cpu_backend
+            .as_ref()
+            .ok_or_else(|| {
+                candle_core::Error::Msg(
+                    "cpu_backend unexpectedly absent in per-expert CPU/GPU split forward path"
+                        .to_string(),
+                )
+            })?
+            .0;
 
         // 1. Build CPU mask (1.0 = CPU expert assignment, 0.0 = GPU expert assignment)
         let cpu_mask = self.build_cpu_mask(topk_ids)?;
