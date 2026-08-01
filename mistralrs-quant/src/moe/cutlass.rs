@@ -123,8 +123,12 @@ pub fn cutlass_fused_moe(
     let (num_tokens, hidden) = xs.dims2()?;
     let (_, two_inter, k1) = gate_up.dims3()?;
     let inter = two_inter / 2;
-    assert_eq!(k1, hidden, "gate_up K must equal hidden");
-    assert_eq!(xs.dtype(), DType::BF16, "cutlass moe path is bf16-only");
+    if k1 != hidden {
+        candle_core::bail!("gate_up K must equal hidden");
+    }
+    if xs.dtype() != DType::BF16 {
+        candle_core::bail!("cutlass moe path is bf16-only");
+    }
     let topk = topk_ids.dim(1)?;
     let num_valid = num_tokens * topk;
 
@@ -147,7 +151,9 @@ pub fn cutlass_fused_moe(
         Storage::Cuda(c) => c.as_cuda_slice::<u32>()?,
         _ => candle_core::bail!("topk_ids must be a cuda tensor"),
     };
-    assert_eq!(ti_layout.start_offset(), 0, "expected contiguous topk_ids");
+    if ti_layout.start_offset() != 0 {
+        candle_core::bail!("expected contiguous topk_ids");
+    }
 
     let tw_flat = topk_weights
         .flatten_all()?
@@ -158,11 +164,9 @@ pub fn cutlass_fused_moe(
         Storage::Cuda(c) => c.as_cuda_slice::<f32>()?,
         _ => candle_core::bail!("topk_weights must be a cuda tensor"),
     };
-    assert_eq!(
-        tw_layout.start_offset(),
-        0,
-        "expected contiguous topk_weights"
-    );
+    if tw_layout.start_offset() != 0 {
+        candle_core::bail!("expected contiguous topk_weights");
+    }
 
     let (xs_slice, xs_off) = bf16_cuda_slice(xs, "xs")?;
     let (gu_slice, gu_off) = bf16_cuda_slice(gate_up, "gate_up")?;
