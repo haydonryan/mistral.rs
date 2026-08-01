@@ -517,7 +517,10 @@ impl MoEExperts {
         if let Some(ref stats) = self.router_stats {
             let ids: Vec<u32> = topk_ids.flatten_all()?.to_vec1()?;
             let weights: Vec<f32> = topk_weights.flatten_all()?.to_vec1()?;
-            stats.lock().unwrap().record(&ids, &weights);
+            stats
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .record(&ids, &weights);
         }
 
         let (batch_size, seq_len, hidden_dim) = xs.dims3()?;

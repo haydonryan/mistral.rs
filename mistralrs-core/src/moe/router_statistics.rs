@@ -275,6 +275,27 @@ mod tests {
     }
 
     #[test]
+    fn poisoned_mutex_recovers_state_and_continues_recording() {
+        let stats: SharedRouterStatistics = Arc::new(Mutex::new(RouterStatistics::new()));
+        stats.lock().unwrap().record(&[0, 1], &[0.75, 0.25]);
+
+        // Poison the mutex by panicking while its guard is held.
+        let poison = Arc::clone(&stats);
+        let panicked = std::panic::catch_unwind(move || {
+            let _guard = poison.lock().unwrap();
+            panic!("simulated panic while holding router statistics mutex");
+        });
+        assert!(panicked.is_err());
+
+        // A poisoned lock is recoverable via into_inner() instead of panicking.
+        let mut recovered = stats.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(recovered.selection_counts(), &[1, 1]);
+        recovered.record(&[2], &[0.5]);
+        assert_eq!(recovered.selection_counts(), &[1, 1, 1]);
+        assert!((recovered.accumulated_weights()[2] - 0.5).abs() < 1e-12);
+    }
+
+    #[test]
     fn mismatched_ids_and_weights_panics() {
         let mut s = RouterStatistics::new();
         s.record(&[0, 1], &[0.5]); // shorter weights
