@@ -74,8 +74,9 @@ impl CacheEngine {
 
     pub fn get_kv_cache(&self) -> MutexGuard<'_, Vec<KVCache>> {
         // Use blocking lock instead of busy-wait spin loop to avoid CPU waste
-        // and potential thread starvation issues
-        self.gpu_cache.lock().expect("KV cache mutex was poisoned")
+        // and potential thread starvation issues.
+        // A poisoned lock is recoverable via into_inner() instead of panicking.
+        self.gpu_cache.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn allocate_gpu_cache(
@@ -414,5 +415,56 @@ impl CacheEngine {
             block_size,
             model_config.k_head_dim_for_layer(layer_idx),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::config::ModelConfigMetadata;
+    use super::{CacheConfig, CacheEngine, KvCacheLayout, PagedCacheType};
+    use candle_core::{DType, Device};
+
+    #[test]
+    fn get_kv_cache_recovers_from_poisoned_mutex() {
+        let model_config = ModelConfigMetadata {
+            max_seq_len: 128,
+            num_layers: 2,
+            hidden_size: 64,
+            num_kv_heads: 4,
+            num_attn_heads: 8,
+            sliding_window: None,
+            k_head_dim: 32,
+            v_head_dim: 32,
+            kv_cache_layout: KvCacheLayout::StandardNoFlashInfer,
+        };
+        let cache_config = CacheConfig {
+            block_size: 16,
+            num_gpu_blocks: 8,
+            cache_type: PagedCacheType::Auto,
+            kv_cache_group_ids: vec![0],
+        };
+        let engine = CacheEngine::new(
+            &model_config,
+            &cache_config,
+            DType::F32,
+            &Device::Cpu,
+            vec![None; model_config.num_layers],
+        )
+        .unwrap();
+
+        // Poison the mutex by panicking while its guard is held.
+        let poison_result = std::panic::catch_unwind(|| {
+            let _guard = engine.gpu_cache.lock().unwrap();
+            panic!("simulated panic while holding KV cache mutex");
+        });
+        assert!(poison_result.is_err(), "mutex should be poisoned");
+
+        // get_kv_cache must recover via into_inner() instead of panicking.
+        let mut guard = engine.get_kv_cache();
+        assert_eq!(guard.len(), model_config.num_layers);
+
+        // Continued cache access works after recovery.
+        guard[0] = guard[0].clone();
+        guard[1] = guard[1].clone();
     }
 }
