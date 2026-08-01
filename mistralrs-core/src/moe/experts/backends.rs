@@ -459,7 +459,12 @@ impl CutileExpertsWeights {
             Storage::Cuda(c) => c.as_cuda_slice::<u32>()?,
             _ => candle_core::bail!("topk_ids must be a cuda tensor"),
         };
-        assert_eq!(ti_layout.start_offset(), 0, "expected contiguous topk_ids");
+        if ti_layout.start_offset() != 0 {
+            candle_core::bail!(
+                "expected contiguous topk_ids, got start_offset {}",
+                ti_layout.start_offset()
+            );
+        }
 
         let (sids, eids, ntpp, em) = mistralrs_quant::moe::cuda::moe_align(
             ti_slice,
@@ -497,11 +502,12 @@ impl CutileExpertsWeights {
             Storage::Cuda(c) => c.as_cuda_slice::<f32>()?,
             _ => candle_core::bail!("topk_weights must be a cuda tensor"),
         };
-        assert_eq!(
-            tw_layout.start_offset(),
-            0,
-            "expected contiguous topk_weights"
-        );
+        if tw_layout.start_offset() != 0 {
+            candle_core::bail!(
+                "expected contiguous topk_weights, got start_offset {}",
+                tw_layout.start_offset()
+            );
+        }
 
         let ic3 = mistralrs_quant::cutile::cutile_grouped_gemm(
             &ic2,
@@ -661,7 +667,12 @@ impl FastExpertsWeights {
             _ => return Ok(None),
         };
         let ti_u32_slice = ti_cuda.as_cuda_slice::<u32>()?;
-        assert!(ti_layout.start_offset() == 0, "expected contiguous tensor");
+        if ti_layout.start_offset() != 0 {
+            candle_core::bail!(
+                "topk_ids must be contiguous from offset 0, got start_offset {}",
+                ti_layout.start_offset()
+            );
+        }
 
         // Get topk_weights as contiguous f32 CudaSlice
         let tw_f32 = forward
@@ -727,7 +738,12 @@ impl FastExpertsWeights {
             _ => return Ok(None),
         };
         let ti_u32_slice = ti_cuda.as_cuda_slice::<u32>()?;
-        assert!(ti_layout.start_offset() == 0, "expected contiguous tensor");
+        if ti_layout.start_offset() != 0 {
+            candle_core::bail!(
+                "topk_ids must be contiguous from offset 0, got start_offset {}",
+                ti_layout.start_offset()
+            );
+        }
 
         // Build dispatch tables on GPU (no CPU-GPU sync)
         // moe_dispatch_build takes u32 and casts to i32 internally for the CUDA kernel
