@@ -196,7 +196,7 @@ async fn finish_verified_step_stochastic<P: Pipeline>(
             (p_i / q_i).min(1.0)
         };
         let draw = {
-            let mut rng = rng.lock().expect("could not lock rng mutex");
+            let mut rng = rng.lock().unwrap_or_else(|e| e.into_inner());
             rng.random::<f32>()
         };
 
@@ -314,4 +314,43 @@ fn normalize_probs(probs: &mut [f32]) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rand::SeedableRng;
+
+    #[test]
+    fn poisoned_rng_mutex_recovers_and_continues_random_draws() {
+        // Reference sequence from an RNG that is never poisoned, using the same seed.
+        let mut reference = Isaac64Rng::seed_from_u64(42);
+        let rng: Arc<std::sync::Mutex<Isaac64Rng>> =
+            Arc::new(std::sync::Mutex::new(Isaac64Rng::seed_from_u64(42)));
+
+        // Advance both past a few initial draws so the recovered state is non-trivial.
+        for _ in 0..8 {
+            let _ = reference.random::<f32>();
+            let mut guard = rng.lock().unwrap_or_else(|e| e.into_inner());
+            let _ = guard.random::<f32>();
+        }
+
+        // Poison the mutex by panicking while its guard is held.
+        let poison = Arc::clone(&rng);
+        let panicked = std::panic::catch_unwind(move || {
+            let _guard = poison.lock().unwrap();
+            panic!("simulated panic while holding verifier RNG mutex");
+        });
+        assert!(panicked.is_err());
+
+        // A poisoned lock is recoverable via into_inner() instead of panicking,
+        // mirroring the recovery used in finish_verified_step_stochastic.
+        let mut recovered = rng.lock().unwrap_or_else(|e| e.into_inner());
+        for _ in 0..16 {
+            let draw = recovered.random::<f32>();
+            let expected = reference.random::<f32>();
+            assert!((0.0..1.0).contains(&draw));
+            assert_eq!(draw, expected);
+        }
+    }
 }
